@@ -177,7 +177,7 @@ def clean_products(raw: pd.DataFrame, raw_tx: pd.DataFrame, log: IssueLog
     conflicting = set(conflicting[conflicting > 1].index)
     log.add("Product with more than one catalog price", "products.csv", len(conflicting),
             "One dim row; list price = catalog price matching actual sales; all prices kept "
-            "in product_price table")
+            "in product_catalog_price")
 
     def resolve(pid: str) -> tuple[float | None, str]:
         candidates = prices.loc[prices["product_id"] == pid, "catalog_price"].tolist()
