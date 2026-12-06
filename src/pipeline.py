@@ -12,6 +12,7 @@ import json
 import logging
 from datetime import date
 
+from analytics import run_analytics
 from cleaner import EXTRACT_DATE, clean_all
 from config import OUTPUT_DIR, read_raw
 from loader import load_warehouse
@@ -35,6 +36,9 @@ def run(extract_date: date = EXTRACT_DATE) -> None:
     log.info("3/4 Loading warehouse")
     checks = load_warehouse(clean, OUTPUT_DIR / "warehouse.db")
     log.info("    %d/%d validation checks passed", sum(checks.values()), len(checks))
+
+    log.info("4/4 Running analytics")
+    run_analytics(OUTPUT_DIR / "warehouse.db", OUTPUT_DIR / "analytics.json")
 
     log.info("Done. Outputs in %s", OUTPUT_DIR)
 
