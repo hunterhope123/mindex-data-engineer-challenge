@@ -5,51 +5,9 @@ from datetime import date
 import pandas as pd
 import pytest
 
+from sample_data import make_products, make_stores, make_transactions
 from cleaner import (IssueLog, clean_all, clean_products, clean_stores, is_valid_zip,
                      parse_amount, parse_mixed_dates)
-
-
-def _stores():
-    return pd.DataFrame({
-        "store_id": ["S1", "S2", "S2", "S3"],
-        "store_name": ["North", "Downtown", "Downtown Ctr", "Lloyd"],
-        "city": ["Victor", "Rochester", "Rochester", "Portland"],
-        "state": ["NY", "NY", "NY", "OR"],
-        "zip_code": pd.Series(["14564", "14604", "14604", "0938"], dtype="string"),
-        "region": ["Northeast", "Northeast", "Northeast", None],
-        "opened_date": ["2010-01-01"] * 4,
-    })
-
-
-def _products():
-    return pd.DataFrame({
-        "product_id": ["P1", "P2", "P2", "P3", "P3"],
-        "product_name": ["A", "B", "B", "C", "C"],
-        "category": ["Apparel", None, None, "Apparel", "Apparel"],
-        "unit_price": [10.0, 0.0, 0.0, 20.0, 25.0],
-        "supplier_id": ["SUP1", "SUP2", "SUP2", "SUP1", "SUP1"],
-    })
-
-
-def _transactions():
-    rows = [
-        # id,    date,          store, product, customer, qty, price, total
-        ("T1", "2026-05-01",  "S1", "P1", "C1",  2, 10.0, "20.00"),
-        ("T2", "05/02/2026",  "S1", "P1", "C1",  1, 10.0, "$10.00"),
-        ("T3", "03-05-2026",  "S2", "P3", None,  1, 20.0, "18.00"),   # guest + discount
-        ("T4", "2026-05-04",  "S1", "P1", "C2", -1, 10.0, "-10.00"),  # return
-        ("T1", "2026-05-01",  "S1", "P1", "C1",  2, 10.0, "20.00"),   # exact duplicate of T1
-        ("T5", "2026-05-05",  "S9", "P1", "C1",  1, 10.0, "10.00"),   # unknown store
-        ("T6", "2026-05-05",  "S1", "P9", "C1",  1, 10.0, "10.00"),   # unknown product
-        ("T7", "2026-05-05",  "S1", "P1", "C1",  0, 10.0, "0"),       # zero quantity
-        ("T8", "2026-07-01",  "S1", "P1", "C1",  1, 10.0, "10.00"),   # after extract date
-    ]
-    cols = ["transaction_id", "transaction_date", "store_id", "product_id", "customer_id",
-            "quantity", "unit_price", "total_amount"]
-    df = pd.DataFrame(rows, columns=cols)
-    for c in ["transaction_id", "transaction_date", "store_id", "product_id", "customer_id"]:
-        df[c] = df[c].astype("string")
-    return df
 
 
 # ── Value-level transformations ──────────────────────────────────────────────
@@ -74,7 +32,7 @@ def test_zip_validation_rejects_short_codes():
 
 def test_stores_dedupe_derive_region_and_null_bad_zip():
     log = IssueLog()
-    out = clean_stores(_stores(), log).set_index("store_id")
+    out = clean_stores(make_stores(), log).set_index("store_id")
 
     assert len(out) == 3
     assert out.loc["S2", "store_name"] == "Downtown"       # first row wins
@@ -88,7 +46,7 @@ def test_stores_dedupe_derive_region_and_null_bad_zip():
 def test_products_resolve_zero_and_conflicting_prices_from_sales():
     tx = pd.DataFrame({"product_id": ["P2", "P2", "P3", "P3", "P3"],
                        "unit_price": [55.0, 55.0, 20.0, 20.0, 25.0]})
-    dim, prices = clean_products(_products(), tx, IssueLog())
+    dim, prices = clean_products(make_products(), tx, IssueLog())
     dim = dim.set_index("product_id")
 
     assert len(dim) == 3                                          # one row per product
@@ -101,8 +59,8 @@ def test_products_resolve_zero_and_conflicting_prices_from_sales():
 
 
 def test_transactions_every_row_is_kept_or_rejected_with_reason():
-    tx = _transactions()
-    result = clean_all(tx, _stores(), _products(), extract_date=date(2026, 6, 2))
+    tx = make_transactions()
+    result = clean_all(tx, make_stores(), make_products(), extract_date=date(2026, 6, 2))
     clean = result.transactions.set_index("transaction_id")
     rejected = result.rejected_transactions
 
@@ -121,7 +79,7 @@ def test_transactions_every_row_is_kept_or_rejected_with_reason():
 
 
 def test_discount_and_guest_flags():
-    result = clean_all(_transactions(), _stores(), _products(), extract_date=date(2026, 6, 2))
+    result = clean_all(make_transactions(), make_stores(), make_products(), extract_date=date(2026, 6, 2))
     t3 = result.transactions.set_index("transaction_id").loc["T3"]
 
     assert bool(t3["is_guest"]) is True
