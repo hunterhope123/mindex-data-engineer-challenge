@@ -1,6 +1,7 @@
 """Tests for the warehouse load: schema, keys and reconciliation on a tiny known input."""
 
 import sqlite3
+from contextlib import closing
 from datetime import date
 
 import pandas as pd
@@ -24,7 +25,7 @@ def test_load_builds_star_that_reconciles_to_clean_data(tmp_path):
     checks = load_warehouse(clean, tmp_path / "wh.db")
     assert all(checks.values())
 
-    with sqlite3.connect(tmp_path / "wh.db") as conn:
+    with closing(sqlite3.connect(tmp_path / "wh.db")) as conn, conn:
         fact = pd.read_sql("SELECT * FROM fact_sales ORDER BY transaction_id", conn)
         rejected = pd.read_sql("SELECT transaction_id, reject_reason FROM rejected_transactions", conn)
         assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
@@ -41,5 +42,5 @@ def test_reload_is_idempotent(tmp_path):
     db = tmp_path / "wh.db"
     load_warehouse(clean, db)
     load_warehouse(clean, db)
-    with sqlite3.connect(db) as conn:
+    with closing(sqlite3.connect(db)) as conn, conn:
         assert conn.execute("SELECT COUNT(*) FROM fact_sales").fetchone()[0] == 4

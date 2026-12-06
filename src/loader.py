@@ -14,6 +14,7 @@ Tables
 from __future__ import annotations
 
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 import pandas as pd
@@ -106,9 +107,9 @@ def build_dim_date(dates: pd.Series) -> pd.DataFrame:
         "year_month": days.strftime("%Y-%m"),
         "week_of_year": iso["week"].to_numpy(),
         "day_of_month": days.day,
-        "day_of_week": days.dayofweek + 1,
+        "day_of_week": days.day_of_week + 1,
         "day_name": days.strftime("%A"),
-        "is_weekend": (days.dayofweek >= 5).astype(int),
+        "is_weekend": (days.day_of_week >= 5).astype(int),
     })
 
 
@@ -206,7 +207,7 @@ def load_warehouse(clean: CleanResult, db_path: Path) -> dict:
         db_path.unlink()
 
     star = build_star(clean)
-    with sqlite3.connect(db_path) as conn:
+    with closing(sqlite3.connect(db_path)) as conn, conn:
         conn.execute("PRAGMA foreign_keys = ON")
         conn.executescript(DDL)
         for table in ["dim_date", "dim_store", "dim_product", "product_catalog_price", "fact_sales"]:

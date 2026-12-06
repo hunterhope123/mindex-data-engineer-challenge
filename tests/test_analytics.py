@@ -116,5 +116,6 @@ def test_q2_month_without_sales_shows_zero_not_missing():
         "is_return": 0, "is_guest": 0, "is_discounted": 0}]))
 
     may = [r for r in run_query(con, "q2_mom_revenue_change_by_category") if r["year_month"] == "2026-05"]
+    con.close()
     assert len(may) == 1 and may[0]["net_revenue"] == 0
     assert may[0]["mom_change_pct"] == -100.0

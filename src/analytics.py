@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from contextlib import closing
 from datetime import datetime
 from pathlib import Path
 
@@ -184,7 +185,7 @@ def run_query(conn: sqlite3.Connection, name: str) -> list[dict]:
 
 def run_analytics(db_path: Path, output_path: Path) -> dict:
     """Run every question against the warehouse and write the results to JSON."""
-    with sqlite3.connect(db_path) as conn:
+    with closing(sqlite3.connect(db_path)) as conn, conn:
         first, last = conn.execute(
             "SELECT MIN(d.full_date), MAX(d.full_date) FROM fact_sales f JOIN dim_date d USING (date_key)"
         ).fetchone()
