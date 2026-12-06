@@ -192,8 +192,9 @@ customer actually paid, so revenue never depends on which catalog price is "righ
 wrong or conflicting it is resolved from actual sales, and `list_price_source` says which. Every distinct
 catalog price is kept in `product_catalog_price`, so nothing is thrown away.
 
-A price history with start and end dates wasn't possible because the source has no effective dates.
-If the client can provide them, `product_catalog_price` can become that history table.
+I didn't build a full price history (an SCD Type 2 dimension, with start and end dates for each price)
+because the source has no effective dates, so those dates would be invented. If the client can provide
+them, `product_catalog_price` can become that history table.
 
 ### Returns
 
@@ -277,7 +278,7 @@ so they split cleanly. The extract date would come from the file's metadata or a
 - merge (upsert) into `fact_sales` on `transaction_id`, so reprocessing a file is safe;
 - handle late-arriving sales and returns by reprocessing a rolling window of recent dates;
 - **retry rejected rows** when reference data arrives: a sale for an unknown store loads automatically once the store appears;
-- keep a history of store and product changes once the source provides effective dates.
+- keep a history of store and product changes (SCD Type 2) once the source provides effective dates.
 
 **Observability.**
 - A run log table: run ID, extract date, rows in, loaded, rejected, revenue loaded, duration.
