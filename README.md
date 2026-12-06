@@ -24,7 +24,7 @@ Outputs are written to `output/` (git-ignored, regenerated on every run):
 | `warehouse.db` | Part 3: star schema plus staging and rejects tables |
 | `analytics.json` | Part 4: answers to the five questions, with assumptions |
 
-`python src/pipeline.py --extract-date YYYY-MM-DD` changes the date that "future" is judged against (see [the date decision](#a-decision-worth-calling-out-what-today-means)).
+`python src/pipeline.py --extract-date YYYY-MM-DD` changes the date that "future" is judged against (see [the date decision](#future-dates-judged-against-the-extract-date)).
 
 ---
 
@@ -59,9 +59,9 @@ Outputs are written to `output/` (git-ignored, regenerated on every run):
  └──────────────┘
 ```
 
-This is a layered (medallion-style) design in miniature: **raw → cleaned/staged → modeled**.
-Each layer can be inspected on its own, and the staging and rejects tables mean any number in
-the star schema can be traced back to a source row.
+The pipeline follows a layered (medallion) design, scaled down for this exercise:
+**raw → staged → modeled**. Every layer can be inspected on its own, and the staging and rejects
+tables let any number in the star schema be traced back to its source row.
 
 | Module | Responsibility |
 |---|---|
@@ -83,13 +83,13 @@ the star schema can be traced back to a source row.
 - numeric columns: min, max, mean, zero count, negative count
 - date columns (detected by name, or by ≥80% of values parsing): min, max, future-date count, unparseable count
 
-Plus a few additions that found real problems here:
+It also reports:
 
-- **Value shapes.** Each value is reduced to a pattern (digits → `9`, letters → `A`), and the top patterns are reported. This surfaced the three date formats (`9999-99-99`, `99/99/9999`, `99-99-9999`) and the 4-digit zip (`9999`) without writing a rule for either.
-- **Numbers stored as text.** `total_amount` is flagged as `numeric_as_text`, because 25 values look like `$305.92`. Its numeric stats are still reported.
-- **Exact duplicates vs. conflicting keys.** With `key_columns` given, the profiler separates exact copies (harmless) from keys that repeat with *different* values (S007, P005), where dropping a row means choosing a winner.
+- **Value patterns.** Digits become `9` and letters become `A`, so `0938` becomes `9999`. This exposed the three date formats and the 4-digit zip code.
+- **Numbers stored as text.** `total_amount` contains values like `$305.92`, so it is flagged as text.
+- **Conflicting keys.** IDs that repeat with different values (S007, P005), reported separately from exact duplicates.
 
-Cross-table checks (unknown stores and products, prices that disagree with the catalog) need more than one table, so they live in the cleaner.
+Checks that compare tables, such as sales for unknown stores, are handled in the cleaner.
 
 ---
 
@@ -130,16 +130,15 @@ A row is rejected only when it can't be used at all: no valid date, amount, or l
 I didn't, because that is a pattern across 25 products, not a confirmed business rule, and a wrong guess
 would quietly move revenue between categories. It is the first question I'd ask the client.
 
-### A decision worth calling out: what "today" means
+### Future dates: judged against the extract date
 
-The brief asks for future dates "relative to today". The data was extracted on **2026-06-02**
-(the last normal sale is 2026-06-01), but the pipeline may run months later. Judged against the
-run date, the three rows dated Jun 10–27 look valid, but when the file was cut they were impossible.
+The brief asks for future dates relative to today. These files were extracted on **2026-06-02**
+(the last sale before the gap is 2026-06-01), so I check dates against that **extract date** instead of the
+day the pipeline runs. Otherwise the three sales dated Jun 10–27 would pass as valid when the
+pipeline runs today, even though they were impossible on the day the file was created.
 
-So the pipeline judges dates against the **extract date** (`EXTRACT_DATE` in `cleaner.py`,
-overridable with `--extract-date`). The profiler's `as_of` parameter defaults to the real today, as the brief
-asks, and the pipeline passes the extract date. In production the extract date would come from
-the file's metadata or a load manifest rather than a constant.
+The extract date is set in `cleaner.py` and can be changed with `--extract-date`. In production it would
+come from the file's metadata instead.
 
 ---
 
@@ -193,9 +192,8 @@ customer actually paid, so revenue never depends on which catalog price is "righ
 wrong or conflicting it is resolved from actual sales, and `list_price_source` says which. Every distinct
 catalog price is kept in `product_catalog_price`, so nothing is thrown away.
 
-I deliberately did **not** build a full price-history (Type 2) dimension: the source has no effective dates,
-so any start and end dates would be invented. If the client can provide them, `product_catalog_price` becomes
-that history table.
+A price history with start and end dates wasn't possible because the source has no effective dates.
+If the client can provide them, `product_catalog_price` can become that history table.
 
 ### Returns
 
@@ -221,10 +219,11 @@ date, store or product; `dim_date` has no gaps; and clean + rejected rows = raw 
 
 ## Part 4 — Analytics
 
-**SQL, not pandas.** The queries run against the warehouse, which proves the model actually answers the
-questions. They use only standard SQL (CTEs, window functions), so they would run on any SQL warehouse, and an analyst can
-read and reuse them without Python. Python only runs them and writes `analytics.json`, which stores each
-answer next to its assumptions.
+**Why SQL for analytics.** I used Python for profiling, cleaning and loading, and SQL for the analytics,
+choosing the right tool for each step. Querying the warehouse directly also confirms the star schema
+answers the business questions. The SQL is standard (CTEs and window functions), so it carries over to
+other databases and can be reviewed by analysts who don't work in Python. Each answer is saved to
+`analytics.json` alongside its assumptions.
 
 | # | Question | How it's answered |
 |---|---|---|
@@ -278,7 +277,7 @@ so they split cleanly. The extract date would come from the file's metadata or a
 - merge (upsert) into `fact_sales` on `transaction_id`, so reprocessing a file is safe;
 - handle late-arriving sales and returns by reprocessing a rolling window of recent dates;
 - **retry rejected rows** when reference data arrives: a sale for an unknown store loads automatically once the store appears;
-- track changes to store and product attributes over time (Type 2) once the source provides effective dates.
+- keep a history of store and product changes once the source provides effective dates.
 
 **Observability.**
 - A run log table: run ID, extract date, rows in, loaded, rejected, revenue loaded, duration.
